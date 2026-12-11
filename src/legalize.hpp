@@ -22,14 +22,17 @@
 
 namespace tofu {
 
-// Shape solver: our slack-based heuristic, or Gurobi on the SOCP of Eq. (2) (src/socp.hpp).
-enum class ShapeSolver { Greedy, Gurobi };
+// Shape solver: our slack-based heuristic (greedy), our Lagrangian relaxation followed by
+// the heuristic (lr, src/lagrange.hpp), or Gurobi on the SOCP of Eq. (2) (src/socp.hpp).
+enum class ShapeSolver { Greedy, Lagrange, Gurobi };
 bool parseShapeSolver(const std::string& s, ShapeSolver& v);
 
 struct LegalizeOptions {
     CgRule rule = CgRule::Tofu;
-    ShapeSolver solver = ShapeSolver::Greedy;
+    ShapeSolver solver = ShapeSolver::Lagrange;
     int maxIter = 3000;  // reshaping iterations
+    int lrIter = 200;    // Lagrangian iterations per weight
+    int lrRounds = 12;   // weights tried (bisection on cW / (cW + cH))
     bool reshape = true; // false: keep the input shapes (soft modules only normalised)
 };
 

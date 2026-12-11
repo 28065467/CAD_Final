@@ -110,9 +110,21 @@ Constraint graph construction (`src/cgraph.cpp`, `src/delaunay.cpp`):
   satisfies every edge. Legalizing a legal input therefore never enlarges it.
 * `--rule ufo` is the baseline: the rules of [5] as TOFU Fig. 2 describes them.
 
-Solving Eq. (2) (`src/legalize.cpp`). **Simplification:** we do not use Gurobi/SOCP.
+Solving Eq. (2) (`src/legalize.cpp`, `src/lagrange.cpp`). **Difference:** the paper uses
+Gurobi on an SOCP. We use our own solvers (`--solver lr`, the default), so no commercial
+solver is needed. A Gurobi version can be built for comparison (`make GUROBI=1`, `--solver gurobi`).
 * Locations come from longest paths, so modules are packed to the lower-left.
-* Soft modules are reshaped iteratively. Soft modules on critical paths of the axis to
+* Default (`lr`): Lagrangian relaxation (the paper mentions it as an alternative [8]).
+  * For weights cW, cH it minimises cW*W + cH*H over the soft-module widths.
+  * The multipliers of each graph form a flow. For given multipliers the best width has
+    the closed form sqrt(a*B/A).
+  * The multipliers are updated as in Lagrangian gate sizing (Chen, Chu, Wong 1999).
+  * A bisection on cW / (cW + cH) fits the aspect ratio of the outline.
+  * The result is refined by the heuristic below. The heuristic alone is also run, and
+    the better result is kept.
+  * Inside Algorithm 2, which legalizes hundreds of times, the heuristic alone is used
+    (`--realloc-solver`). It gives almost the same result there at a fraction of the time.
+* `--solver greedy`: the heuristic alone. Soft modules are reshaped iteratively. Soft modules on critical paths of the axis to
   shrink get narrower or lower. Each one stays within its AR range and within its slack
   on the other axis. While the outline is still exceeded, it may also use the room left
   inside the outline on the other axis.
@@ -128,6 +140,8 @@ Tests: `bin/unit_tests` and `tests/legalize_tests.py`.
 * The unit tests cover the paper's Fig. 2 cases, the Delaunay properties, and
   completeness and acyclicity of the graphs. They also legalize random overlapping
   inputs and check that the result has no overlap.
+* The unit tests also compare the Lagrangian solver with closed-form optima and with a
+  brute-force grid search.
 * `tests/legalize_tests.py` legalizes the Corblivar bases, the GSRC reference
   placements, and perturbed bases. `fpeval.py` checks every result.
 

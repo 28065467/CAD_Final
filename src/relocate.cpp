@@ -71,9 +71,9 @@ Floorplan relocationPass(const Design& d, const Floorplan& fp, const RelocateOpt
 
 // broken: the floorplan has violations other than "outside outline" (overlaps, which
 // legalization leaves when pre-placed modules are in the way, or wrong shapes)
-// Repair pass: each movable rectangular module overlapping a pre-placed one goes to the
-// empty grid rectangle nearest to it (centre distance) where it overlaps others by less
-// than maxOverlap of its area.
+// Repair pass: each movable rectangular module overlapping a pre-placed one goes to an
+// empty grid rectangle where it overlaps nothing: the one that enlarges the bounding box
+// of the floorplan the least, then the one nearest to it (centre distance).
 Floorplan repairPass(const Design& d, const Floorplan& fp, const RelocateOptions& opt, RelocatePass& st) {
     Floorplan cur = fp;
     st.repair = true;
@@ -95,7 +95,14 @@ Floorplan repairPass(const Design& d, const Floorplan& fp, const RelocateOptions
         ++st.attempts;
         const Module& mod = d.modules[m];
         grid.add(old, -1);
-        double cx = old.x + old.w / 2, cy = old.y + old.h / 2, bestDist = -1;
+        double cx = old.x + old.w / 2, cy = old.y + old.h / 2, bestDist = -1, bestGrow = 0;
+        double BW = 0, BH = 0;  // bounding box of the other modules
+        for (int j = 0; j < nm; ++j)
+            if (j != m)
+                for (const Rect& q : cur.place[j].rects) {
+                    BW = std::max(BW, q.x1());
+                    BH = std::max(BH, q.y1());
+                }
         Rect best;
         for (int r = 0; r < grid.ny(); ++r)
             for (int c = 0; c < grid.nx(); ++c) {
@@ -109,9 +116,13 @@ Floorplan repairPass(const Design& d, const Floorplan& fp, const RelocateOptions
                     nr.h = mod.area / nr.w;
                 }
                 double dist = std::hypot(nr.x + nr.w / 2 - cx, nr.y + nr.h / 2 - cy);
-                if (bestDist >= 0 && dist >= bestDist) continue;
+                double grow = std::max(BW, nr.x1()) * std::max(BH, nr.y1()) - BW * BH;
+                if (bestDist >= 0 && (grow > bestGrow + 1e-9 * BW * BH ||
+                                      (grow >= bestGrow - 1e-9 * BW * BH && dist >= bestDist)))
+                    continue;
                 if (conflictArea(cur, m, nr) <= 1e-9 * old.area()) {
                     bestDist = dist;
+                    bestGrow = grow;
                     best = nr;
                 }
             }

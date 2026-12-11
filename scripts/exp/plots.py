@@ -68,12 +68,13 @@ def ws_chart(runs, path):
     fig, ax = plt.subplots(figsize=(7.0, 2.3))
     x = range(len(ds))
     ax.scatter(x, [runs[d]["in_ws_pct"] for d in ds], s=14, color=INIT, label="initial (Corblivar, ours)", zorder=3)
-    ax.scatter(x, [runs[d]["ws_pct"] for d in ds], s=16, color=OURS, label="TOFU, ours", zorder=4,
-               edgecolors="white", linewidths=0.5)
-    ax.scatter(x, [common.paper(d)["tofu_ws"] for d in ds], s=16, color=PAPER, marker="s", label="TOFU, paper",
+    # ours and the paper's side by side, so that equal values stay visible
+    ax.scatter([i - 0.18 for i in x], [runs[d]["ws_pct"] for d in ds], s=16, color=OURS, label="TOFU, ours",
                zorder=4, edgecolors="white", linewidths=0.5)
+    ax.scatter([i + 0.18 for i in x], [common.paper(d)["tofu_ws"] for d in ds], s=16, color=PAPER, marker="s",
+               label="TOFU, paper", zorder=4, edgecolors="white", linewidths=0.5)
     for i, d in enumerate(ds):
-        ax.plot([i, i], [runs[d]["ws_pct"], runs[d]["in_ws_pct"]], color="#d0d0d0", linewidth=1, zorder=1)
+        ax.plot([i - 0.18, i], [runs[d]["ws_pct"], runs[d]["in_ws_pct"]], color="#d0d0d0", linewidth=1, zorder=1)
     labels = [d + ("*" if base.get(d, {}).get("fits_outline") == "0" else "") for d in ds]
     ax.set_xticks(list(x))
     ax.set_xticklabels(labels, rotation=60, ha="right")

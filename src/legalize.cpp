@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 
+#include "lagrange.hpp"
 #include "socp.hpp"
 
 namespace tofu {
@@ -60,11 +61,14 @@ bool better(const Objective& a, const Objective& b, double violScale) {
     return a.area < b.area * (1 - 1e-12);
 }
 
+
+
 }  // namespace
 
 bool parseShapeSolver(const std::string& s, ShapeSolver& v) {
     if (s == "greedy") v = ShapeSolver::Greedy;
     else if (s == "gurobi") v = ShapeSolver::Gurobi;
+    else if (s == "lr") v = ShapeSolver::Lagrange;
     else return false;
     return true;
 }
@@ -140,6 +144,49 @@ Floorplan legalize(const Design& d, const Floorplan& in, const LegalizeOptions& 
     Objective cur = objective(P);
 
     bool useGreedy = opt.reshape;
+    const std::vector<double> w0 = w, h0 = h;  // shapes before any solver, for the greedy-only run
+    const Packing P0 = P;
+    const Objective cur0 = cur;
+    if (opt.reshape && opt.solver == ShapeSolver::Lagrange) {
+        auto tl = std::chrono::steady_clock::now();
+        std::vector<double> area(n), wMin(n), wMax(n);
+        for (int i = 0; i < n; ++i) {
+            const Module& m = d.modules[nodeMod[i]];
+            area[i] = m.area;
+            wMin[i] = std::sqrt(m.area * m.arMin);
+            wMax[i] = std::sqrt(m.area * m.arMax);
+        }
+        LagrangeSizer lr(g.succH, g.succV, g.orderH, g.orderV);
+        std::vector<double> bestW = w, bestH = h;
+        Objective best = cur;
+        // r = cW / (cW + cH): bisection so that W / W' and H / H' come out equal
+        double lo = 0.02, hi = 0.98, r = 0.5;
+        Packing trial;
+        for (int k = 0; k < opt.lrRounds; ++k) {
+            std::vector<double> w2 = w, h2 = h;
+            double LW, LH;
+            lr.run(r / Wt, (1 - r) / Ht, opt.lrIter, reshapable, area, wMin, wMax, w2, h2, LW, LH);
+            std::swap(w, w2);
+            std::swap(h, h2);
+            pack(trial);
+            Objective o = objective(trial);
+            if (better(o, best, scale)) {
+                best = o;
+                bestW = w;
+                bestH = h;
+            }
+            std::swap(w, w2);
+            std::swap(h, h2);
+            if (LW / Wt > LH / Ht) lo = r;
+            else hi = r;
+            r = 0.5 * (lo + hi);
+        }
+        w = bestW;
+        h = bestH;
+        pack(P);
+        cur = objective(P);
+        st.solverSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - tl).count();
+    }
     if (opt.reshape && opt.solver == ShapeSolver::Gurobi) {
         ShapeProblem sp;
         sp.n = n;
@@ -175,7 +222,7 @@ Floorplan legalize(const Design& d, const Floorplan& in, const LegalizeOptions& 
         }
     }
 
-    if (useGreedy) {
+    auto runGreedy = [&]() {
         double step[2] = {0.1, 0.1};
         const double minStep = 1e-5;
         std::vector<double> saveW, saveH;
@@ -238,6 +285,26 @@ Floorplan legalize(const Design& d, const Floorplan& in, const LegalizeOptions& 
                 }
             }
             if (!any) break;
+        }
+    };
+    if (useGreedy) {
+        runGreedy();
+        if (opt.solver == ShapeSolver::Lagrange) {
+            // also the heuristic alone from the original shapes; keep the better result
+            std::vector<double> wl = w, hl = h;
+            Packing Pl = P;
+            Objective cl = cur;
+            w = w0;
+            h = h0;
+            P = P0;
+            cur = cur0;
+            runGreedy();
+            if (!better(cur, cl, scale)) {
+                w = std::move(wl);
+                h = std::move(hl);
+                P = std::move(Pl);
+                cur = cl;
+            }
         }
     }
 

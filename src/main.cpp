@@ -36,12 +36,17 @@ const char* kUsage =
     "  --cell-frac <f>   grid cell = f * sqrt(median module area) (default 0.1)\n"
     "  --max-cells <k>   grid cells per axis at most (default 2048)\n"
     "  --max-passes <k>  relocation passes at most (default 50)\n"
+    "  --lr-iter <k>     lr: Lagrangian iterations per weight (default 200)\n"
+    "  --lr-rounds <k>   lr: weights tried (default 12)\n"
+    "  --realloc-solver <s>  shape solver inside Algorithm 2 (default: greedy if\n"
+    "                    --solver is lr, else as --solver)\n"
     "  --no-adaptive     paper behaviour: stop at the first discarded relocation pass\n"
     "  --no-repair       no repair pass for modules overlapping pre-placed ones\n"
     "  --rule <r>        constraint-graph rule: tofu (default) | ufo (baseline [5])\n"
     "  --max-iter <k>    reshaping iterations of the legalizer (default 3000)\n"
     "  --no-reshape      legalize without reshaping soft modules\n"
-    "  --solver <s>      shapes in legalization: greedy (default, our heuristic) | gurobi\n"
+    "  --solver <s>      shapes in legalization: lr (default: our Lagrangian relaxation, then\n"
+    "                    greedy) | greedy (our heuristic alone) | gurobi\n"
     "                    (SOCP of Eq. (2) as in the paper; needs bin/tofu-gurobi)\n"
     "  --svg <out.svg>   draw the resulting floorplan\n"
     "  --labels          module names in the drawing\n"
@@ -64,6 +69,8 @@ struct Options {
 
 Options parseArgs(int argc, char** argv) {
     Options o;
+    bool reallocSolverSet = false;
+    ShapeSolver reallocSolver = ShapeSolver::Greedy;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         auto value = [&]() -> std::string {
@@ -91,6 +98,12 @@ Options parseArgs(int argc, char** argv) {
                 throw std::runtime_error("this binary is built without Gurobi (make GUROBI=1 -> bin/tofu-gurobi)");
         }
         else if (a == "--max-passes") o.rel.maxPasses = std::stoi(value());
+        else if (a == "--lr-iter") o.leg.lrIter = std::stoi(value());
+        else if (a == "--lr-rounds") o.leg.lrRounds = std::stoi(value());
+        else if (a == "--realloc-solver") {
+            reallocSolverSet = true;
+            if (!parseShapeSolver(value(), reallocSolver)) throw std::runtime_error("bad --realloc-solver");
+        }
         else if (a == "--no-adaptive") o.rel.adaptive = false;
         else if (a == "--no-repair") o.rel.repair = false;
         else if (a == "--no-relocate") o.relocateStep = false;
@@ -103,6 +116,10 @@ Options parseArgs(int argc, char** argv) {
     if (o.design.empty() || o.input.empty()) throw std::runtime_error("-d and -i are required");
     o.rel.leg = o.leg;
     o.real.leg = o.leg;
+    // Algorithm 2 legalizes hundreds of times; there the heuristic alone gives about the same
+    // result as lr (whose result it then refines) at a fraction of the time
+    if (reallocSolverSet) o.real.leg.solver = reallocSolver;
+    else if (o.leg.solver == ShapeSolver::Lagrange) o.real.leg.solver = ShapeSolver::Greedy;
     if (o.mode != "eval" && o.mode != "legalize" && o.mode != "relocate" && o.mode != "full") throw std::runtime_error("unknown mode " + o.mode);
     return o;
 }

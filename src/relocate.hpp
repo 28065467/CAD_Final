@@ -18,8 +18,9 @@
 // Extension (not in the paper): pre-placed modules can make legalization leave overlaps
 // (a movable module cannot fit between the outline border and a pre-placed module). The
 // whitespace scan above rarely moves that module, so before the passes a repair pass moves
-// every movable rectangular module that overlaps a pre-placed one to the empty grid
-// rectangle nearest to it that can hold it (same 10% overlap rule), then legalizes. It is
+// every movable rectangular module that overlaps a pre-placed one to an empty grid
+// rectangle that holds it without any overlap (the one that enlarges the bounding box the
+// least, then the nearest), then legalizes. It is
 // repeated while it helps (at most repairPasses times); disable with repair = false.
 #pragma once
 

@@ -9,6 +9,7 @@
 #include "../src/cgraph.hpp"
 #include "../src/delaunay.hpp"
 #include "../src/evaluate.hpp"
+#include "../src/lagrange.hpp"
 #include "../src/legalize.hpp"
 #include "../src/reallocate.hpp"
 #include "../src/whitespace.hpp"
@@ -242,12 +243,58 @@ static void testFill() {
     CHECK(!connectedRects({{0, 0, 1, 1}, {1, 1, 1, 1}}, 1e-9), "corner contact is not a connection");
 }
 
+// Lagrangian sizing against closed forms and a brute-force search
+static void testLagrange() {
+    auto solve = [](const std::vector<std::vector<int>>& sh, const std::vector<std::vector<int>>& sv,
+                    const std::vector<double>& area, double cW, double cH, std::vector<double>& w) {
+        int n = static_cast<int>(area.size());
+        std::vector<int> order(n);
+        for (int i = 0; i < n; ++i) order[i] = i;
+        std::vector<char> re(n, 1);
+        std::vector<double> lo(n), hi(n), h(n);
+        w.assign(n, 0);
+        for (int i = 0; i < n; ++i) {
+            lo[i] = std::sqrt(area[i] / 3);
+            hi[i] = std::sqrt(area[i] * 3);
+            w[i] = std::sqrt(area[i]);
+            h[i] = area[i] / w[i];
+        }
+        LagrangeSizer lr(sh, sv, order, order);
+        double W, H;
+        return lr.run(cW, cH, 2000, re, area, lo, hi, w, h, W, H);
+    };
+    std::vector<double> w;
+    // two unit squares side by side: min (w0 + w1) + max(1/w0, 1/w1) -> w = 1/sqrt(2)
+    double v = solve({{1}, {}}, {{}, {}}, {1, 1}, 1, 1, w);
+    CHECK(std::fabs(v - 2 * std::sqrt(2.0)) < 1e-3 * v, "LR side by side: %g, expected %g", v, 2 * std::sqrt(2.0));
+    CHECK(std::fabs(w[0] - 1 / std::sqrt(2.0)) < 1e-2, "LR side by side: w0 = %g", w[0]);
+    // weight 2 on H: min 2w + 2/w -> w = 1
+    v = solve({{1}, {}}, {{}, {}}, {1, 1}, 1, 2, w);
+    CHECK(std::fabs(v - 4) < 1e-3 * v, "LR weighted: %g, expected 4", v);
+    // 0 | 1 side by side, 2 on top of both: compare with a grid search
+    std::vector<double> a = {1, 2, 3};
+    v = solve({{1}, {}, {}}, {{2}, {2}, {}}, a, 1, 1, w);
+    double best = 1e300;
+    const int K = 300;
+    for (int i = 0; i <= K; ++i)
+        for (int j = 0; j <= K; ++j)
+            for (int k = 0; k <= K; k += 1) {
+                double w0 = std::sqrt(a[0] / 3) + (std::sqrt(a[0] * 3) - std::sqrt(a[0] / 3)) * i / K;
+                double w1 = std::sqrt(a[1] / 3) + (std::sqrt(a[1] * 3) - std::sqrt(a[1] / 3)) * j / K;
+                double w2 = std::sqrt(a[2] / 3) + (std::sqrt(a[2] * 3) - std::sqrt(a[2] / 3)) * k / K;
+                double W = std::max(w0 + w1, w2), H = std::max(a[0] / w0, a[1] / w1) + a[2] / w2;
+                best = std::min(best, W + H);
+            }
+    CHECK(v <= best * (1 + 2e-3), "LR 3 modules: %g, grid search %g", v, best);
+}
+
 int main() {
     testFill();
     testGrid();
     testRelate();
     testDelaunay();
     testGraphAndLegalize();
+    testLagrange();
     std::printf("\n%d/%d unit checks passed\n", checks - failures, checks);
     return failures ? 1 : 0;
 }

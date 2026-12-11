@@ -1,0 +1,10 @@
+build/
+bin/
+work/
+third_party/
+__pycache__/
+results/runs/**/*.fp
+results/runs/**/*.log
+results/runs_*.log
+*.pdf
+!results/figs/*.pdf

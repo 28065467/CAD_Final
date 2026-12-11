@@ -1,0 +1,14 @@
+UCLA nets 1.0
+
+NumNets : 3
+NumPins : 7
+NetDegree : 2
+a B
+b B
+NetDegree : 3
+c B
+h B : %10.0 %-20.0
+p1 B
+NetDegree : 2
+a B
+p2 B

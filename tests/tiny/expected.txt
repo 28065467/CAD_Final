@@ -1,0 +1,14 @@
+# case      violations  hpwl  ws_pct   (hpwl / ws only checked where given)
+legal       0           75    16.666666666666667
+rotated     0           -     -
+fixed       0           75    16.666666666666667
+overlap     1           -     -
+outside     1           -     -
+aspect      1           -     -
+area        1           -     -
+hardsize    1           -     -
+kind        1           -     -
+rect_legal  0           -     -
+rect_gap    1           -     -
+rect_self   1           -     -
+rect_area   1           -     -

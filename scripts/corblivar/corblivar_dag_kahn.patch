@@ -1,0 +1,35 @@
+--- third_party/patches/TimingPowerAnalyser.cpp.orig	2026-12-11 00:21:03.497538815 +0800
++++ third_party/Corblivar/src/TimingPowerAnalyser.cpp	2026-12-11 00:20:35.944190384 +0800
+@@ -284,7 +284,31 @@
+ 	if (TimingPowerAnalyser::DBG) {
+ 		std::cout << "DBG_TimingPowerAnalyser> Determine topological order/indices for DAG; global source is first (index = 0)" << std::endl;
+ 	}
+-	this->determIndicesDAG(&this->nets_DAG.at(TimingPowerAnalyser::DAG_Node::SOURCE_ID));
++	// [TOFU-repro patch] the original recursive determIndicesDAG() re-traverses a whole sub-DAG every time a node's index increases, which is
++	// exponential in the worst case and never finishes for ibm17; compute the same longest-path indices (over children edges, from the global
++	// source) with a linear-time Kahn traversal restricted to the nodes reachable from the source
++	{
++		DAG_Node* src = &this->nets_DAG.at(TimingPowerAnalyser::DAG_Node::SOURCE_ID);
++		std::unordered_map<DAG_Node*, unsigned> indeg;
++		std::vector<DAG_Node*> stack{src};
++		indeg[src] = 0;
++		while (!stack.empty()) {
++			DAG_Node* u = stack.back(); stack.pop_back();
++			for (auto const& c : u->children) {
++				auto it = indeg.find(c.second);
++				if (it == indeg.end()) { indeg[c.second] = 1; stack.push_back(c.second); }
++				else it->second++;
++			}
++		}
++		std::vector<DAG_Node*> queue{src};
++		for (std::size_t q = 0; q < queue.size(); q++) {
++			DAG_Node* u = queue[q];
++			for (auto const& c : u->children) {
++				c.second->index = std::max(c.second->index, u->index + 1);
++				if (--indeg[c.second] == 0) queue.push_back(c.second);
++			}
++		}
++	}
+ 
+ 	// finally, order DAG nodes by indices; put the nodes' pointers into separate container
+ 	//

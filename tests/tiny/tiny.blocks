@@ -1,0 +1,13 @@
+UCSC blocks 1.0
+# hand-made design for unit tests: 3 soft modules (area 100) and 1 hard module (10 x 20)
+NumSoftRectangularBlocks : 3
+NumHardRectilinearBlocks : 1
+NumTerminals : 2
+
+a softrectangular 100 0.33 3.0
+b softrectangular 100 0.33 3.0
+c softrectangular 100 0.33 3.0
+h hardrectilinear 4 (0, 0) (0, 20) (10, 20) (10, 0)
+
+p1 terminal
+p2 terminal

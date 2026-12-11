@@ -1,0 +1,256 @@
+\documentclass[10pt,a4paper,twocolumn]{article}
+\usepackage[a4paper,margin=1.6cm,columnsep=0.6cm]{geometry}
+\usepackage{xeCJK}
+\setCJKmainfont{Noto Serif CJK TC}
+\setCJKsansfont{Noto Sans CJK TC}
+\setCJKmonofont{Noto Sans Mono CJK TC}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{caption}
+\usepackage{stfloats}
+\usepackage{subcaption}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\captionsetup{font=small,labelfont=bf,skip=3pt}
+\setlist{nosep,leftmargin=1.2em}
+\linespread{1.05}
+\setlength{\parskip}{0pt}
+\renewcommand{\tablename}{表}
+\renewcommand{\figurename}{圖}
+\renewcommand{\refname}{參考文獻}
+\newcommand{\figdir}{../../results/figs}
+
+\title{\vspace{-1.2cm}\textbf{CAD 期末專題報告：TOFU 兩階段 Floorplan 精修（空白縮減）的重現}}
+\author{組員：\textcolor{red}{（姓名一、學號一）}、\textcolor{red}{（姓名二、學號二）}\quad 國立臺灣科技大學}
+\date{\vspace{-0.8cm}}
+
+\begin{document}
+\maketitle
+
+\section{簡介}
+固定外框（fixed-outline）floorplanning 在給定的外框內擺放模組，同時希望線長（HPWL）短、空白（whitespace, WS）少。
+TOFU [1] 是 DATE 2023 提出的 floorplan 後處理框架：輸入任意 floorplanner 的結果，輸出合法且空白更少的 floorplan。它有兩個步驟：
+(1) \textbf{module relocation}（Algorithm~1）：以網格偵測空白，把相鄰模組搬進空白，再以約束圖（constraint graph）legalize；
+(2) \textbf{area reallocation}（Algorithm~2）：把空白分配給相鄰的 soft module，讓它變成直角多邊形，進一步縮小外框。
+兩步驟都依賴 legalization：建立水平／垂直約束圖 $G_h, G_v$，再解 Eq.~(2) 決定位置與 soft module 形狀。
+
+我們以 C++17 完整實作 TOFU（約 3{,}000 行，不依賴任何外部函式庫；另有約 2{,}200 行 Python 檢查、測試與實驗腳本），並依論文的實驗流程以 Corblivar [2] 產生初始解，在 GSRC、MCNC、IBM-HB+ 共 25 個設計上與論文 Table~I、II 比較。主要成果：
+\begin{itemize}
+\item 25 個設計全部合法；WS 平均減少 67.69\%（論文 67.75\%），HPWL 平均減少 4.22\%（論文 3.58\%）。
+\item 論文以 Gurobi 解 SOCP，並指出也可用 Lagrangian relaxation（LR）。我們\textbf{自行實作 LR 形狀求解器}，不需商用求解器；GSRC/MCNC 平均 WS 0.86\%，優於論文的 1.03\%。
+\end{itemize}
+
+\section{問題定義與輸入輸出格式}
+\textbf{輸入}：GSRC Bookshelf 格式的 \texttt{.blocks}（soft／hard 模組、IO pad）、\texttt{.nets}，以及一個初始 floorplan（\texttt{.fp}）。
+依論文設定 [1]：外框 $W'=H'=\sqrt{1.3\,A_{\text{total}}}$；soft module 長寬比 $\in[1/3,3]$；GSRC/MCNC 的模組全部視為 soft；腳位在模組中心；IO pad 座標依實際外框等比例縮放；HPWL 以模組中心計算。
+\textbf{輸出 \texttt{.fp}}：第一行 \texttt{Outline W H}，之後每行 \texttt{名稱 種類 x y w h [x y w h ...]}，種類為 soft／hard／fixed；直角多邊形模組列出多個矩形。
+\textbf{合法條件}：模組不重疊、在外框內；hard module 尺寸正確（可旋轉）；soft module 面積正確，矩形時長寬比在範圍內，直角多邊形時各塊相連；PPM（pre-placed module）位置不變。
+\textbf{執行}：\texttt{bin/tofu -d <設計> -i <in.fp> -o <out.fp> --mode full}，\texttt{--json} 輸出統計資料；結束碼 0 表示合法。
+
+\section{演算法實作}
+\begin{table*}[t]
+\centering\small
+\caption{與論文 Table II 的比較（WS、$\Delta$ 皆為 \%；$\Delta$ 為相對初始解的減少比例；RT 單位為秒）。粗體表示 WS 不大於論文。}
+\label{tab:t2}
+\begin{tabular}{lrrrrrrrrrrr}
+\toprule
+& & \multicolumn{2}{c}{初始 WS} & \multicolumn{2}{c}{TOFU WS} & \multicolumn{2}{c}{$\Delta$WS} & \multicolumn{2}{c}{$\Delta$HPWL} & \multicolumn{2}{c}{RT} \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}\cmidrule(lr){7-8}\cmidrule(lr){9-10}\cmidrule(lr){11-12}
+設計 & soft/hard & 我們 & 論文 & 我們 & 論文 & 我們 & 論文 & 我們 & 論文 & 我們 & 論文 \\
+\midrule
+\csname @@input\endcsname tables/table2.tex 
+\bottomrule
+\end{tabular}
+\end{table*}
+\subsection{約束圖建構}
+依論文，先以 Delaunay 三角化（自行實作 Bowyer--Watson）找出相鄰模組對，再依論文的規則決定相對位置：
+一模組包含另一模組時往最短方向移出；兩軸都不重疊時用 [5] 的中心距離規則；其他情況取重疊較長的軸。
+之後以 bitset 維護 $G_h,G_v$ 的傳遞閉包，把仍無關係的模組對依中心距離由近到遠補邊，最後做 transitive reduction。
+邊的方向一律依中心座標排序，因此兩圖保證無環，且合法輸入的所有約束都已滿足。
+我們另外實作論文 Fig.~2 所描述的 UFO [5] 規則作為 baseline。
+
+\subsection{Legalization 與自製 Lagrangian relaxation}
+位置由最長路徑決定（模組往左下推）；PPM 為固定節點。目標函數依字典序比較：PPM 違規量 $\rightarrow$ 超出外框比例 $\max(W/W',H/H')-1$ $\rightarrow$ 外框面積 $W\!\cdot\!H$。
+論文的 $|W-W'|+|H-H'|$ 在已放得進外框時會把 floorplan 撐大，所以我們改用面積。
+
+\textbf{LR 形狀求解器}（預設）。約束圖固定時，Eq.~(2) 的形狀子問題
+$\min c_W W + c_H H$，s.t.\ 各邊的最長路徑約束、$w_u h_u=a_u$、長寬比上下限，是凸問題。
+依 KKT 條件，$G_h$ 各邊的乘數構成一條值為 $c_W$ 的 source$\to$sink flow（$G_v$ 為 $c_H$）。
+給定乘數時，Lagrangian 的最小解有閉式解
+$w_u=\mathrm{clamp}\big(\sqrt{a_u B_u/A_u}\big)$，其中 $A_u,B_u$ 為流經 $u$ 的 flow。
+乘數更新參考 Lagrangian gate sizing [6]：每條邊乘上「經過此邊的最長路徑／最長路徑」，再依反拓撲順序投影回 flow 守恆。每次迭代為 $O(|E|)$。
+外層對 $c_W/(c_W+c_H)$ 二分搜尋，讓 $W/W'$ 與 $H/H'$ 相等。得到的解再以我們的 greedy 法（沿關鍵路徑逐步調整 soft module 形狀）微調；同時也從原始形狀單獨跑一次 greedy，取兩者中較好的。
+單元測試中，LR 在兩個有解析解的例子上和答案一致，在 3 個模組的例子上與 $300^3$ 的暴力網格搜尋相差 0.2\% 以內。
+
+\subsection{Algorithm 1：module relocation}
+網格邊長 $=0.1\sqrt{\text{模組面積中位數}}$（論文未給，經敏感度測試決定），每軸最多 2048 格。
+由左下逐格掃描：每個空格子取以它為左下角的最大空白（長寬比 $>9$ 跳過），依上、右、左順序嘗試相鄰模組，重疊 $<10\%$ 即搬入；每輪結束後 legalize，有改善才保留。
+我們的擴充（皆可關閉）：
+(a) \textbf{adaptive}：一輪被捨棄時，下一輪改為最多只搬一半的模組，而不是直接停止；
+(b) \textbf{repair}：有 PPM 時，若 legalization 留下與 PPM 的重疊，先把卡住的模組搬到讓 bbox 增加最少的空位。
+
+\subsection{Algorithm 2：area reallocation}
+對每塊空白，選共同邊最長（且 $\ge$ 該側邊長 20\%）、尚未變形的 soft module $m_i$，連同以 $m_i$ 為最佳填補者的其他空白一起「由下往上」填入；面積不變，各塊必須相連。
+比 $m_i$ 新形狀低的模組與所有已變形的模組固定為約束圖中的固定節點，再 legalize。
+接受條件：不超出外框、WS 不變差，且 HPWL 增加 $\le 0.1\%$。論文只寫「while utilization can be improved」，HPWL 容忍是我們的設定。
+Algorithm~2 每塊空白都要 legalize 一次，因此其中改用 greedy 求解（結果幾乎相同，時間省 2.5 倍以上）。與論文的差異整理於表~\ref{tab:diff}。
+
+\begin{figure*}[b]
+\centering
+\includegraphics[width=0.92\textwidth]{\figdir/ws.pdf}
+\caption{各設計的 WS：初始解（灰）、我們的 TOFU（藍）、論文的 TOFU（橘）。$^*$：初始解超出外框。}
+\label{fig:ws}
+\end{figure*}
+
+\begin{table}[t]
+\centering\footnotesize
+\caption{與論文的差異（論文未說明的細節以「--」表示）。}
+\label{tab:diff}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{p{0.2\linewidth}p{0.3\linewidth}p{0.42\linewidth}}
+\toprule
+項目 & 論文 & 我們 \\
+\midrule
+Eq.~(2) 求解 & Gurobi SOCP & 自製 LR ＋ greedy 微調（Gurobi 版僅作對照） \\
+目標函數 & $|W-W'|+|H-H'|$ & PPM 違規 $\rightarrow$ 超出外框 $\rightarrow$ 面積（字典序） \\
+補邊順序 & -- & 依中心距離由近到遠；最後做 transitive reduction \\
+邊的方向 & -- & 依中心座標排序（保證無環） \\
+網格大小 & -- & $0.1\sqrt{\text{面積中位數}}$，每軸 $\le$ 2048 格 \\
+Alg.~1 停止 & 無改善即停 & 被捨棄時改搬一半的模組再試（adaptive） \\
+PPM 衝突 & -- & repair：卡住的模組搬到讓 bbox 增加最少的空位 \\
+Alg.~2 接受 & 利用率改善 & WS 不變差且 HPWL 增加 $\le$ 0.1\% \\
+Alg.~2 內的求解 & SOCP & greedy（速度考量） \\
+\bottomrule
+\end{tabular}
+\end{table}
+\section{正確性驗證}
+\begin{itemize}
+\item \textbf{獨立檢查器}：以 Python 另外實作一套合法性檢查與 HPWL／WS 計算（\texttt{scripts/fpeval.py}），檢查每一個輸出；C++ 與 Python 的結果在 255 項比對中全部一致。
+\item \textbf{手算測資}：4 個模組的小設計，HPWL = 75、WS = 16.667\% 由人工計算；另有 9 個各違反一條規則的變體（全部被抓到）與 3 個合法變體（旋轉、PPM、直角多邊形）。
+\item \textbf{單元測試} 168 項：Delaunay 的性質（邊數 $3n-3-h$、空外接圓）、約束圖的完整性與無環、隨機重疊輸入 legalize 後必定不重疊、由下往上填的面積與連通性、LR 的最佳性。
+\item \textbf{整合測試} 552 項：Corblivar 初始解、GSRC 參考擺放、擾動後的輸入經各階段處理後皆無重疊、不比前一階段差；也在 ASan／UBSan 下執行過，沒有錯誤。
+\item 我們算出的 HPWL 與 Corblivar 自報的 HPWL 在四捨五入範圍內一致。
+\end{itemize}
+
+\section{實驗結果}
+\textbf{設定}：Intel i7-9700（3.0\,GHz），單執行緒，機器空閒時一次跑一個設計；論文為 3.0\,GHz Xeon。
+初始解依論文設定以 Corblivar 產生（GSRC/MCNC 25 次、IBM 5--25 次，取合法且 HPWL 最短者）。
+我們的初始解 HPWL 與論文 Table~II 的比值中位數為 1.036，25 個設計中有 23 個在 $\pm10\%$ 內。
+ibm14、ibm17 以相同設定跑 25 次仍沒有合法解（論文中這兩個設計的 WS 為 22.65\%、21.91\%，接近 1.3 倍外框的上限 23.08\%，本來就是勉強放進外框），因此改用最接近外框的解（超出 9.7\% 與 1.5\%，表中以 $^*$ 標示）。
+
+
+\textbf{與論文比較（表~\ref{tab:t2}、圖~\ref{fig:ws}）}。25 個設計全部合法。
+WS 平均減少率幾乎與論文相同（67.69\% 對 67.75\%）。GSRC/MCNC 的最終 WS 平均 0.86\%，優於論文的 1.03\%。
+IBM 平均 8.03\%，略高於論文的 7.67\%：ibm01--04、06、08、09 為論文的 1.7--2.6 倍，但 ibm10--17 都比論文好。
+HPWL 在全部 25 個設計上都下降，平均 4.22\%。
+執行時間方面，GSRC/MCNC 都在 1 秒內（論文 1--8 秒）；IBM 為 22--395 秒（論文 13--175 秒），中位數約為論文的 2 倍，主要花在 Algorithm~2。
+
+\begin{table}[t]
+\centering\small
+\caption{形狀求解器比較（最終 WS \%）。Gurobi 為論文使用的 SOCP 解法（我們以 Gurobi C API 實作的對照版本，未列為主要結果）。}
+\label{tab:solver}
+\begin{tabular}{lrrrr}
+\toprule
+設計 & greedy & LR（預設） & Gurobi & 論文 \\
+\midrule
+\csname @@input\endcsname tables/solver.tex 
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{形狀求解器（表~\ref{tab:solver}）}。只用 greedy 時 GSRC/MCNC 的 WS 是論文的 3 倍；換成論文的 Gurobi SOCP 後可追上論文，證明差距來自形狀求解器，而非約束圖或 Algorithm~1、2。
+我們自製的 LR 達到與 Gurobi 接近的水準。IBM 上三者差異較小：IBM 的外框常被 hard module 組成的關鍵路徑決定（例：ibm01 用 greedy 或 LR，legalize 後高度都是 2249.5），這時只能靠 Algorithm~1、2 改變相對位置。
+
+\begin{table}[t]
+\centering\small
+\caption{消融實驗（25 個設計的平均 WS \% 與合法數）。}
+\label{tab:abl}
+\begin{tabular}{lrr}
+\toprule
+設定 & 平均 WS & 合法 \\
+\midrule
+\csname @@input\endcsname tables/ablation.tex 
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{消融實驗（表~\ref{tab:abl}）}。三個步驟都有貢獻；在 IBM 上 Algorithm~2 的貢獻最大（例：ibm04 由 legalize 後的 10.6\% 降到 8.2\%）。
+論文的相對位置規則讓 legalization 明顯較好：只做 legalization 時，25 個設計中論文規則全部合法、平均 WS 8.80\%，UFO 規則只有 21 個合法、平均 12.65\%；
+在 106 個測試輸入（含擾動輸入）上，兩者分別有 67 與 34 個合法。HPWL 也是論文規則較好（平均減少 4.2\% 對 2.8\%）。
+但經過 Algorithm~1、2 之後，最終 WS 並非一致較好：GSRC/MCNC 論文規則較好（0.86\% 對 1.22\%），IBM 則是 UFO 規則平均較低（7.33\% 對 8.03\%），且個別設計差異很大（如 ibm12 15.64\% 對 8.29\%，ibm11 5.27\% 對 9.55\%）。
+我們推測，legalization 的結果不同時，後續的搬移路徑也跟著改變，最終停在不同的局部最佳解。
+adaptive 擴充與 HPWL 容忍都只有小幅幫助（關閉後平均 WS 分別增加 0.56 與 0.26 個百分點）。
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.9\linewidth]{\figdir/scalability.pdf}
+\caption{執行時間與模組數（log--log）。}
+\label{fig:scal}
+\end{figure}
+
+\textbf{可擴展性（圖~\ref{fig:scal}）}。執行時間隨模組數平滑成長。
+Legalization 本身很快（ibm04 為 0.8 秒），主要時間在 Algorithm~2：每塊空白都要重新 legalize，例如 ibm04 的 395 秒中有 386 秒花在這裡。
+
+\begin{table}[t]
+\centering\small
+\caption{PPM 實驗（20\% 模組為 PPM，其餘移動自身尺寸的 $\pm2\%$，5 個 seed）。WS 單位為 \%。}
+\label{tab:ppm}
+\footnotesize\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{lrrrrrrr}
+\toprule
+& & \multicolumn{2}{c}{擾動前} & 擾動後 & \multicolumn{2}{c}{TOFU} & \\
+\cmidrule(lr){3-4}\cmidrule(lr){6-7}
+設計 & PPM & 我們 & 論文 & 我們 & 我們 平均（範圍） & 論文 & 合法 \\
+\midrule
+\csname @@input\endcsname tables/table1.tex 
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{PPM（表~\ref{tab:ppm}，對應論文 Table~I）}。依論文流程：legalize Corblivar 的解 $\rightarrow$ 隨機選 20\% 模組為 PPM（數量與論文一致）$\rightarrow$ 擾動其餘模組 $\rightarrow$ 執行 TOFU。
+40 個案例全部合法，PPM 都沒有被移動。n10、n30、n100、ami33、ami49 都恢復到擾動前的 WS。
+論文沒有給擾動量；我們另外測了 $\pm5\%$、$\pm10\%$、$\pm25\%$，擾動越大恢復越差（$\pm25\%$ 時平均 WS 3--16\%，40 個案例中有 1 個不合法）。
+原因是：緊密的 floorplan 中模組幾乎都相鄰，擾動會產生大量重疊（n300 在 $\pm2\%$ 時就有約 356 處），重疊模組對的相對位置要重新判斷，一旦和 PPM 衝突，形狀求解器（不模擬 PPM 的固定位置）就排不下，只能由 repair 把模組搬走。
+
+\begin{figure}[t]
+\centering
+\begin{subfigure}{0.32\linewidth}\includegraphics[width=\linewidth]{\figdir/fp_best_n300.pdf}\caption{n300 初始}\end{subfigure}
+\begin{subfigure}{0.32\linewidth}\includegraphics[width=\linewidth]{\figdir/fp_full_lr_n300.pdf}\caption{n300 TOFU}\end{subfigure}
+\begin{subfigure}{0.32\linewidth}\includegraphics[width=\linewidth]{\figdir/fp_full_lr_ibm01.pdf}\caption{ibm01 TOFU}\end{subfigure}
+\caption{Floorplan（紅：soft，藍：hard，虛線：固定外框）。n300 的 WS 由 11.66\% 降至 1.27\%。}
+\label{fig:fp}
+\end{figure}
+
+\section{討論與限制}
+\begin{itemize}
+\item IBM 中 hard module 比例高的設計（ibm01--09），外框由 hard module 鏈決定，形狀求解器無法改善，我們的 Algorithm~1、2 也沒有完全達到論文的水準。
+\item 有 PPM 且擾動較大時恢復能力不足；可能的改進是讓 LR 模型支援固定位置。
+\item 論文未說明的細節（網格大小、補邊順序、[5] 規則的細節、Algorithm~2 的 HPWL 條件、擾動量），我們都在程式中註明所採用的解讀，並以敏感度實驗佐證。
+\end{itemize}
+
+\section{結論}
+我們完整重現了 TOFU 的約束圖建構、legalization、Algorithm~1 與 Algorithm~2，並以自製的 Lagrangian relaxation 取代商用 SOCP 求解器。
+在 25 個測資上全部合法；WS 減少率（67.69\%）與論文（67.75\%）幾乎相同，GSRC/MCNC 的最終 WS 優於論文。
+
+\section*{外部程式碼、工具與 AI 協助聲明}
+{\raggedright
+\begin{itemize}
+\item \textbf{Corblivar} [2]（GPLv3）：僅用於產生初始 floorplan，與論文相同。我們修補了其 \texttt{determIndicesDAG}（\texttt{TimingPowerAnalyser}） 的指數時間問題（ibm17 原本無法完成），修補檔附於 \texttt{scripts/corblivar/}；測資取自 Corblivar repository 的 \texttt{exp/benches}。
+\item \textbf{Gurobi}：僅用於對照版本（\texttt{make GUROBI=1}），主要結果不使用。
+\item \textbf{matplotlib}：繪製圖表。核心演算法皆為自行實作，未使用外部程式庫。
+\item \textbf{AI 協助}：本專題使用 Anthropic 的 Claude（Claude Code）協助撰寫程式、測試、實驗腳本與報告草稿；所有結果均經測試與獨立檢查器驗證。
+\end{itemize}}
+
+\begin{thebibliography}{9}\small
+\setlength{\itemsep}{0pt}
+\bibitem{tofu} TOFU: A two-step floorplan refinement framework for whitespace reduction, in \emph{Proc.\ DATE}, 2023.
+\bibitem{corb} J.~Knechtel, E.~F.~Young, and J.~Lienig, ``Planning massive interconnects in 3-D chips,'' \emph{IEEE TCAD}, vol.~34, no.~11, 2015.
+\bibitem{adya} S.~N.~Adya and I.~L.~Markov, ``Fixed-outline floorplanning: enabling hierarchical design,'' \emph{IEEE TVLSI}, 2003.
+\bibitem{chu} C.~C.~Chu and E.~F.~Young, ``Nonrectangular shaping and sizing of soft modules for floorplan-design improvement,'' \emph{IEEE TCAD}, 2004.
+\bibitem{ufo} J.-M.~Lin and Z.-X.~Hung, ``UFO: unified convex optimization algorithms for fixed-outline floorplanning considering pre-placed modules,'' \emph{IEEE TCAD}, 2011.
+\bibitem{ccw} C.-P.~Chen, C.~C.~N.~Chu, and D.~F.~Wong, ``Fast and exact simultaneous gate and wire sizing by Lagrangian relaxation,'' \emph{IEEE TCAD}, 1999.
+\end{thebibliography}
+
+\end{document}

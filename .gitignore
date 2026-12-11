@@ -8,3 +8,7 @@ results/runs/**/*.log
 results/runs_*.log
 *.pdf
 !results/figs/*.pdf
+docs/report/*.aux
+docs/report/*.log
+docs/report/*.out
+!docs/report/report.pdf

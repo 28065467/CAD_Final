@@ -93,23 +93,20 @@ def ablation(out, base, variants):
 
 
 def solver(out):
-    """GSRC/MCNC final WS per shape solver (Gurobi numbers: report_notes 5.6, bin/tofu-gurobi)"""
-    gurobi = {"n10": 0.00, "n30": 0.66, "n50": 0.62, "n100": 1.09, "n200": 0.67, "n300": 0.80,
-              "ami33": 0.15, "ami49": 0.38}
+    """final WS per shape solver: greedy (full), LR (full_lr), Gurobi SOCP (full_gurobi, bin/tofu-gurobi), paper"""
+    tags = (("greedy", "full"), ("lr", "full_lr"), ("gurobi", "full_gurobi"))
     rows = []
-    cols = {"greedy": [], "lr": [], "gurobi": [], "paper": []}
     for d in common.GSRC_MCNC:
-        g, l = load("full", d)["ws_pct"], load("full_lr", d)["ws_pct"]
-        p = common.paper(d)["tofu_ws"]
-        rows.append("%s & %.2f & %.2f & %.2f & %.2f \\\\" % (d, g, l, gurobi[d], p))
-        for k, v in (("greedy", g), ("lr", l), ("gurobi", gurobi[d]), ("paper", p)):
-            cols[k].append(v)
+        rows.append("%s & %s & %.2f \\\\" % (d, " & ".join("%.2f" % load(t, d)["ws_pct"] for _, t in tags),
+                                              common.paper(d)["tofu_ws"]))
     rows.append("\\midrule")
-    m = {k: sum(v) / len(v) for k, v in cols.items()}
-    rows.append("平均 & %.2f & %.2f & %.2f & %.2f \\\\" % (m["greedy"], m["lr"], m["gurobi"], m["paper"]))
-    ib = lambda tag: sum(load(tag, d)["ws_pct"] for d in common.IBM) / len(common.IBM)
-    rows.append("IBM 平均 & %.2f & %.2f & -- & %.2f \\\\" % (
-        ib("full"), ib("full_lr"), sum(common.paper(d)["tofu_ws"] for d in common.IBM) / len(common.IBM)))
+    for label, ds in (("上列平均", common.GSRC_MCNC), ("IBM 平均", common.IBM), ("全部平均", common.ALL)):
+        ws = ["%.2f" % (sum(load(t, d)["ws_pct"] for d in ds) / len(ds)) for _, t in tags]
+        rows.append("%s & %s & %.2f \\\\" % (label, " & ".join(ws),
+                                              sum(common.paper(d)["tofu_ws"] for d in ds) / len(ds)))
+    hours = ["%.1f" % (sum(load(t, d)["run_s"] for d in common.ALL) / 3600) for _, t in tags]
+    rows.append("時間 (h) & %s & %.1f \\\\" % (" & ".join(hours),
+                                                  sum(common.paper(d)["tofu_rt"] for d in common.ALL) / 3600))
     open(os.path.join(out, "solver.tex"), "w").write("\n".join(rows) + "\n")
 
 

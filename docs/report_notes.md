@@ -313,7 +313,7 @@ Corblivar 初始解（合法輸入），WS%：
 | ami33 | 3.95 | **0.15** | 0.63 | −2.36% | −2.36% | 0.0 s |
 | ami49 | 2.71 | **0.38** | 0.56 | −1.42% | −1.25% | 0.0 s |
 
-- Gurobi 版在 8 個設計上 WS 都達到或優於論文；HPWL 減少幅度與論文同等級。
+- Gurobi 版 8 個設計中 6 個 WS 優於論文（n30、n50 略差 0.05–0.06%）；HPWL 減少幅度與論文同等級。
 - n10 的 0.00% 是真正的完美密鋪（10 個 soft module 拼滿 470.8×470.8），獨立檢查器確認合法。
 - 注意：我們的 Corblivar 初始解和論文的不同，所以逐一比較 WS 只能看量級。
 
@@ -529,6 +529,16 @@ Corblivar 初始解（合法輸入），WS%：
 - adaptive：關閉後 +0.56 個百分點；HPWL 容忍 0：+0.26 個百分點。兩者都是小幅幫助。
 
 ---
+
+### 5.17 全程 Gurobi 版（2026-12-11 晚～12-12，`results/runs/full_gurobi/`、`results/table2_full_gurobi.md`）
+- 指令：`TOFU_BIN=$PWD/bin/tofu-gurobi python3 scripts/exp/run_flow.py --tag full_gurobi -j 2 all -- --mode full --solver gurobi --realloc-solver gurobi`
+  （legalize、Alg. 1、Alg. 2 全部用 Gurobi SOCP；Gurobi 設 Threads=1，兩個設計同時跑）。
+- 25/25 合法。總執行時間約 20 小時（ibm04 最久 3.9 h；LR 版合計約 35 分鐘）。
+- 平均 WS：GSRC/MCNC 0.55（LR 0.86、論文 1.03）；IBM 8.36（LR 8.03、論文 7.67）；全部 5.86（LR 5.73、論文 5.55）。
+- 平均 ΔHPWL：全部 3.99%（LR 4.22%、論文 3.58%）。
+- 解讀：小設計上 SOCP 精確解有幫助；IBM 上沒有比 LR 好（有好有壞，ibm10 17.72 vs 14.71、ibm14 3.95 vs 5.36），
+  因為最終結果主要取決於 Alg. 1/2 的搬移路徑。→ IBM 和論文的差距不是形狀求解器造成的。
+- 執行前的推估（單次 legalize 時間 × LR 版的呼叫次數）約 25 h；ibm10 吻合，ibm14 實際只花 0.9 h（推估 3.4 h），因搬移路徑不同。
 
 ## 6. 待辦／之後要記錄的
 - [x] ibm10 重跑；IBM 全部跑完後重新 `collect.py`，更新 5.1（ibm14、17 用超出外框的解，見 5.1）

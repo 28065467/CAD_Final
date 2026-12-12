@@ -4,7 +4,7 @@ import os
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BENCH = os.path.join(ROOT, "benchmarks")
 BASE = os.path.join(ROOT, "work", "corblivar", "best")   # initial floorplans from Corblivar
-TOFU = os.path.join(ROOT, "bin", "tofu")
+TOFU = os.environ.get("TOFU_BIN", os.path.join(ROOT, "bin", "tofu"))  # e.g. bin/tofu-gurobi
 RESULTS = os.path.join(ROOT, "results")
 
 GSRC_MCNC = ["n10", "n30", "n50", "n100", "n200", "n300", "ami33", "ami49"]

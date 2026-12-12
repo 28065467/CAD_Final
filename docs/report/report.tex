@@ -149,7 +149,7 @@ HPWL 在全部 25 個設計上都下降，平均 4.22\%。
 
 \begin{table}[t]
 \centering\small
-\caption{形狀求解器比較（最終 WS \%）。Gurobi 為論文使用的 SOCP 解法（我們以 Gurobi C API 實作的對照版本，未列為主要結果）。}
+\caption{形狀求解器比較（最終 WS \%）。三者都跑完整流程（legalize、Algorithm~1、2 用同一個求解器；greedy 與 LR 版的 Algorithm~2 用 greedy）。Gurobi 為論文使用的 SOCP 解法（我們以 Gurobi C API 實作的對照版本，未列為主要結果）。執行時間為 25 個設計合計，論文的 CPU 不同，僅供參考。}
 \label{tab:solver}
 \begin{tabular}{lrrrr}
 \toprule
@@ -160,8 +160,9 @@ HPWL 在全部 25 個設計上都下降，平均 4.22\%。
 \end{tabular}
 \end{table}
 
-\textbf{形狀求解器（表~\ref{tab:solver}）}。只用 greedy 時 GSRC/MCNC 的 WS 是論文的 3 倍；換成論文的 Gurobi SOCP 後可追上論文，證明差距來自形狀求解器，而非約束圖或 Algorithm~1、2。
-我們自製的 LR 達到與 Gurobi 接近的水準。IBM 上三者差異較小：IBM 的外框常被 hard module 組成的關鍵路徑決定（例：ibm01 用 greedy 或 LR，legalize 後高度都是 2249.5），這時只能靠 Algorithm~1、2 改變相對位置。
+\textbf{形狀求解器（表~\ref{tab:solver}）}。只用 greedy 時 GSRC/MCNC 的 WS 是論文的 3 倍；換成論文的 Gurobi SOCP 後平均 0.55\%，8 個設計中 6 個優於論文（n30、n50 相差 0.06\% 以內），證明 GSRC/MCNC 上的差距來自形狀求解器，而非約束圖或 Algorithm~1、2。
+我們自製的 LR 達到與 Gurobi 接近的水準（0.86\% 對 0.55\%）。IBM 上 Gurobi 並沒有比 LR 好（平均 8.36\% 對 8.03\%），逐一比較互有勝負（ibm14 為 3.95\% 對 5.36\%，ibm10 為 17.72\% 對 14.71\%），而全程用 Gurobi 要約 20 小時，LR 只要約 35 分鐘。
+原因是 IBM 的外框常被 hard module 組成的關鍵路徑決定（例：ibm01 用 greedy 或 LR，legalize 後高度都是 2249.5），形狀求解器能改善的有限，最終結果主要取決於 Algorithm~1、2 的搬移路徑。因此 IBM 上與論文的差距不是形狀求解器造成的。
 
 \begin{table}[t]
 \centering\small
@@ -225,7 +226,7 @@ Legalization 本身很快（ibm04 為 0.8 秒），主要時間在 Algorithm~2�
 
 \section{討論與限制}
 \begin{itemize}
-\item IBM 中 hard module 比例高的設計（ibm01--09），外框由 hard module 鏈決定，形狀求解器無法改善，我們的 Algorithm~1、2 也沒有完全達到論文的水準。
+\item IBM 中 hard module 比例高的設計（ibm01--09），外框由 hard module 鏈決定，形狀求解器無法改善（換成 Gurobi 也一樣），我們的 Algorithm~1、2 也沒有完全達到論文的水準。
 \item 有 PPM 且擾動較大時恢復能力不足；可能的改進是讓 LR 模型支援固定位置。
 \item 論文未說明的細節（網格大小、補邊順序、[5] 規則的細節、Algorithm~2 的 HPWL 條件、擾動量），我們都在程式中註明所採用的解讀，並以敏感度實驗佐證。
 \end{itemize}
